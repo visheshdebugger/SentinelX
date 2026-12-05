@@ -198,12 +198,24 @@ ${response.score < 55 ? "🔴 High caution advised<br>" : ""}
 }
 
 // AI backend configuration - can be overridden via chrome.storage
-// Defaults to localhost for development; users should configure their production endpoint
-const AI_ENDPOINT = "http://localhost:3000/scan";
+// Defaults to secure HTTPS endpoint; fallback to customizable endpoint
+const DEFAULT_AI_ENDPOINT = "https://api.sentinelx.security/scan";
 
-async function fetchAI(response, html) {
+async function getAIEndpoint() {
+  return new Promise((resolve) => {
+    if (typeof chrome !== "undefined" && chrome.storage?.sync) {
+      chrome.storage.sync.get(["customAiEndpoint"], (result) => {
+        resolve(result.customAiEndpoint || DEFAULT_AI_ENDPOINT);
+      });
+    } else {
+      resolve(DEFAULT_AI_ENDPOINT);
+    }
+  });
+}
+
+async function fetchAI(response, baseHtml) {
   if (!aiToggle?.checked) {
-    resultDiv.innerHTML = html.replace(
+    resultDiv.innerHTML = baseHtml.replace(
       "Analyzing threats with SentinelX AI....",
       "AI Insights Beta is turned off.",
     );
@@ -211,11 +223,13 @@ async function fetchAI(response, html) {
     return;
   }
 
+  const endpoint = await getAIEndpoint();
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
 
-    const res = await fetch(AI_ENDPOINT, {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(response),
@@ -227,15 +241,35 @@ async function fetchAI(response, html) {
       .json()
       .catch(() => ({ explanation: "AI response unavailable right now." }));
 
-    resultDiv.innerHTML = html.replace(
-      "Analyzing threats with SentinelX AI....",
-      (data.explanation || "AI response unavailable right now.").replace(
-        /\n/g,
-        "<br>",
-      ),
-    );
+    // Safely parse and render AI explanation using text nodes instead of innerHTML XSS injection
+    const aiBox = resultDiv.querySelector(".ai-box");
+    if (aiBox) {
+      // Find the placeholder text node or clear and rebuild the ai-box text
+      const rawExplanation = data.explanation || "AI response unavailable right now.";
+
+      // Update the HTML string representation for history storage if needed,
+      // but render safely into the DOM.
+      resultDiv.innerHTML = baseHtml.replace(
+        "Analyzing threats with SentinelX AI....",
+        '<span id="aiExplanationContainer"></span>'
+      );
+
+      const container = resultDiv.querySelector("#aiExplanationContainer");
+      if (container) {
+        const lines = rawExplanation.split("\n");
+        lines.forEach((line, idx) => {
+          if (idx > 0) container.appendChild(document.createElement("br"));
+          container.appendChild(document.createTextNode(line));
+        });
+      }
+    } else {
+      resultDiv.innerHTML = baseHtml.replace(
+        "Analyzing threats with SentinelX AI....",
+        escapeHtml(data.explanation || "AI response unavailable right now.").replace(/\n/g, "<br>")
+      );
+    }
   } catch {
-    resultDiv.innerHTML = html.replace(
+    resultDiv.innerHTML = baseHtml.replace(
       "Analyzing threats with SentinelX AI....",
       "AI Insights Beta is currently unavailable.<br><br>Core security scan completed successfully.",
     );
