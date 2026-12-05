@@ -102,6 +102,30 @@ chrome.runtime.onMessage.addListener((request, sendResponse) => {
 
   try {
     const hostLower = location.hostname.replace(/^www\./, "").toLowerCase();
+
+    // Early return guard: Skip scanning private subnets, localhost, and internal/file schemes
+    if (
+      location.protocol === "file:" ||
+      location.protocol === "chrome:" ||
+      hostLower === "localhost" ||
+      hostLower === "127.0.0.1" ||
+      hostLower.endsWith(".local") ||
+      /^192\.168\./.test(hostLower) ||
+      /^10\./.test(hostLower) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostLower)
+    ) {
+      sendResponse({
+        url: location.href,
+        title: document.title || location.hostname,
+        findings: [],
+        score: 100,
+        confidenceLabel: "Trusted",
+        confidenceEmoji: "✅",
+        isInternal: true,
+      });
+      return;
+    }
+
     const normalizedHost = normalizeDomain(hostLower);
     const isHttps = location.protocol === "https:";
 

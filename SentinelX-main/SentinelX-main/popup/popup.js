@@ -201,11 +201,39 @@ ${response.score < 55 ? "🔴 High caution advised<br>" : ""}
 // Defaults to secure HTTPS endpoint; fallback to customizable endpoint
 const DEFAULT_AI_ENDPOINT = "https://api.sentinelx.security/scan";
 
+function isValidAiEndpoint(url) {
+  try {
+    const parsed = new URL(url);
+    // Only allow HTTPS protocol; reject HTTP, file:, chrome:, etc.
+    if (parsed.protocol !== "https:") return false;
+    // Disallow localhost and private IP addresses to prevent SSRF
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname.endsWith(".local") ||
+      /^192\.168\./.test(hostname) ||
+      /^10\./.test(hostname) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function getAIEndpoint() {
   return new Promise((resolve) => {
     if (typeof chrome !== "undefined" && chrome.storage?.sync) {
       chrome.storage.sync.get(["customAiEndpoint"], (result) => {
-        resolve(result.customAiEndpoint || DEFAULT_AI_ENDPOINT);
+        let endpoint = result.customAiEndpoint || DEFAULT_AI_ENDPOINT;
+        // Validate endpoint to prevent SSRF and insecure protocols
+        if (!isValidAiEndpoint(endpoint)) {
+          endpoint = DEFAULT_AI_ENDPOINT;
+        }
+        resolve(endpoint);
       });
     } else {
       resolve(DEFAULT_AI_ENDPOINT);
